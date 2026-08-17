@@ -1,0 +1,26 @@
+[project]
+name = "unitho-cd-analysis"
+version = "0.1.0"
+description = "Unitho 2.0 리소그래피 contour 데이터로부터 CD를 추출해 조명 source 타입별 공정 마진을 비교하는 분석 PoC"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+    "pandas>=2.1",
+    "matplotlib>=3.9",
+    "pillow>=10.0",
+    "tabulate>=0.9",
+    "streamlit>=1.57",
+    "altair>=5.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
