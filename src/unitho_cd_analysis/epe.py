@@ -61,8 +61,11 @@ def _signed_offset_px(line: np.ndarray, start_idx: int, outward: int, max_search
     """
     n = line.size
     if line[start_idx]:
+        # 성장 거리 k를 감지하려면 k+1번째 스캔 지점에서 배경을 찾아야 하므로
+        # (offset = steps - 1), 수축 branch와 같은 최대 크기(max_search)를 표현하려면
+        # steps를 max_search + 1까지 돌려야 한다.
         i = start_idx
-        for steps in range(1, max_search + 1):
+        for steps in range(1, max_search + 2):
             nxt = i + outward
             if not (0 <= nxt < n):
                 return float("nan")

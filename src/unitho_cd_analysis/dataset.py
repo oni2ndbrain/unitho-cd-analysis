@@ -49,3 +49,7 @@ def discover_configs(data_root: Path) -> list[ProcessConfig]:
 
 def contour_images(config: ProcessConfig) -> list[Path]:
     return sorted((config.dir_path / "contour").glob("*.png"))
+
+
+def layout_images(config: ProcessConfig) -> list[Path]:
+    return sorted((config.dir_path / "layout").glob("*.png"))

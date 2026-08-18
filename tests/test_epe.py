@@ -57,6 +57,29 @@ def test_measure_epe_scales_with_pixel_size():
     assert abs(result_2nm.mean_nm - 2 * result_1nm.mean_nm) < 1e-6
 
 
+def test_measure_epe_growth_and_shrink_detect_the_same_max_magnitude():
+    # growth/shrink 두 방향 모두 max_search_px와 정확히 같은 크기의 변화를
+    # 대칭적으로 측정할 수 있어야 한다(한쪽만 -max_search_px는 되고 다른 쪽은
+    # +max_search_px가 안 되는 비대칭이 있으면 안 된다).
+    from unitho_cd_analysis.epe import _signed_offset_px
+
+    max_search = 10
+
+    # 시작점(index 20)에서 바깥쪽(index 감소 방향)으로 정확히 10px 더 전경이
+    # 이어지는 경우: 성장 10px로 측정돼야 한다.
+    grown_line = np.zeros(40, dtype=bool)
+    grown_line[10:31] = True  # index 20이 전경, index 10..30이 전경(20 기준 -10..+10)
+    grown_offset = _signed_offset_px(grown_line, start_idx=20, outward=-1, max_search=max_search)
+    assert grown_offset == 10.0
+
+    # 시작점은 배경이고, 안쪽(index 증가 방향)으로 정확히 10px 만에 전경을
+    # 만나는 경우: 수축 10px로 측정돼야 한다.
+    shrunk_line = np.zeros(40, dtype=bool)
+    shrunk_line[30:] = True  # index 20은 배경, index 30에서 처음 전경
+    shrunk_offset = _signed_offset_px(shrunk_line, start_idx=20, outward=-1, max_search=max_search)
+    assert shrunk_offset == -10.0
+
+
 def test_measure_epe_empty_layout_returns_no_points():
     layout = np.zeros((50, 50), dtype=bool)
     contour = np.zeros((50, 50), dtype=bool)
