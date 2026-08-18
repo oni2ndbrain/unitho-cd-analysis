@@ -80,6 +80,37 @@ def test_measure_epe_growth_and_shrink_detect_the_same_max_magnitude():
     assert shrunk_offset == -10.0
 
 
+def test_signed_offset_px_growth_at_tile_border_is_indeterminate():
+    # line은 measure_epe가 만드는 padded_contour의 한 행/열과 같은 형태: index 0과
+    # n-1은 실제 관측이 아니라 1px 배경 padding으로 덧붙인 합성 셀이다. layout
+    # 경계가 원본 타일의 진짜 가장자리(padded index 1)에 있고 거기서 이미 전경이
+    # 시작되면(=growth 방향으로 스캔), 바로 다음 칸이 padding이라 "성장 0px"인지
+    # "타일 밖으로 계속 커졌는데 안 보이는 것"인지 구분할 수 없다 -> NaN이어야 한다.
+    from unitho_cd_analysis.epe import _signed_offset_px
+
+    line = np.zeros(22, dtype=bool)
+    line[1:21] = True  # index 0, 21이 padding; 1..20이 원본 타일(전부 전경)
+
+    offset = _signed_offset_px(line, start_idx=1, outward=-1, max_search=10)
+
+    assert np.isnan(offset)
+
+
+def test_measure_epe_pattern_flush_with_image_border_skips_indeterminate_growth():
+    # layout과 contour 모두 이미지 위쪽 경계(row 0)에 딱 붙어 있으면, 위쪽 edge는
+    # 타일 밖으로 얼마나 더 커졌는지 알 수 없다(occluded) - 이 edge의 growth를
+    # "0px"로 확정해 평균을 오염시키면 안 되고 스킵해야 한다. 나머지 3면은
+    # 정상적으로 +2px 성장으로 측정돼야 한다.
+    layout = _square(60, 0, 20, 10, 30)  # row 0에 붙음
+    contour = _square(60, 0, 22, 8, 32)  # row 0에 붙고, 좌/우/아래는 +2px 성장
+
+    result = measure_epe(layout, contour, pixel_size_nm=1.0)
+
+    assert result.n > 0
+    assert abs(result.mean_nm - 2.0) < 1e-9
+    assert abs(result.max_abs_nm - 2.0) < 1e-9
+
+
 def test_measure_epe_empty_layout_returns_no_points():
     layout = np.zeros((50, 50), dtype=bool)
     contour = np.zeros((50, 50), dtype=bool)

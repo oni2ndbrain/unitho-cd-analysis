@@ -74,6 +74,12 @@ def _signed_offset_px(line: np.ndarray, start_idx: int, outward: int, max_search
             if not (0 <= nxt < n):
                 return float("nan")
             if not line[nxt]:
+                if nxt == 0 or nxt == n - 1:
+                    # index 0/n-1은 measure_epe가 1px 배경 padding으로 덧붙인
+                    # 합성 셀이라 실제 관측이 아니다 - 원본 타일 경계 밖으로
+                    # 패턴이 얼마나 더 이어지는지 알 수 없으므로(occluded),
+                    # "성장 0px"로 확정하지 않고 판정 불가(NaN)로 둔다.
+                    return float("nan")
                 return float(steps - 1)
             i = nxt
         return float("nan")
