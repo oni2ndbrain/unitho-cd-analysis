@@ -91,6 +91,108 @@ def plot_cd_linearity(cd_table: pd.DataFrame, out_path: Path) -> None:
     plt.close(fig)
 
 
+def _plot_stage_row(
+    axes,
+    row_idx: int,
+    config: ProcessConfig | None,
+    layout_id: str | None,
+    stages: list[str],
+    row_label: str,
+) -> None:
+    """한 행(row)에 `layout_id`의 stage별(layout/mask/contour/...) 이미지를 그린다.
+
+    `layout_id`가 `None`이면(예: 유사 레이아웃 그룹에 해당 OAI 매칭이 없는 경우)
+    빈 셀에 축/제목/라벨만 채워 넣는다.
+    """
+    for col, stage in enumerate(stages):
+        ax = axes[row_idx][col]
+        img_path = config.dir_path / stage / f"{layout_id}.png" if config is not None and layout_id is not None else None
+        if img_path is not None and img_path.exists():
+            ax.imshow(Image.open(img_path), cmap="gray")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        if row_idx == 0:
+            ax.set_title(stage)
+        if col == 0:
+            ax.set_ylabel(row_label, fontsize=9)
+
+
+def plot_epe_extreme_gallery(
+    configs: list[ProcessConfig], comparison_table: pd.DataFrame, out_path: Path
+) -> None:
+    """OAI별 `epe_max_abs_nm` 최소/최대 layout_id의 layout/mask/contour를 나란히 비교한다."""
+    stages = ["layout", "mask", "contour"]
+    config_by_source = {c.source_type: c for c in configs}
+
+    cases = []
+    for source_type in sorted(comparison_table["source_type"].unique()):
+        sub = comparison_table.loc[
+            comparison_table.source_type == source_type, ["layout_id", "epe_max_abs_nm"]
+        ].dropna()
+        if sub.empty or source_type not in config_by_source:
+            continue
+        min_row = sub.loc[sub["epe_max_abs_nm"].idxmin()]
+        max_row = sub.loc[sub["epe_max_abs_nm"].idxmax()]
+        cases.append((source_type, "최소 |EPE|", min_row))
+        cases.append((source_type, "최대 |EPE|", max_row))
+
+    fig, axes = plt.subplots(
+        len(cases), len(stages), figsize=(3 * len(stages), 3 * len(cases)), squeeze=False
+    )
+    for row_idx, (source_type, label, row) in enumerate(cases):
+        row_label = f"{source_type}\n{label}\n{row['layout_id']} ({row['epe_max_abs_nm']:.1f}nm)"
+        _plot_stage_row(axes, row_idx, config_by_source[source_type], row["layout_id"], stages, row_label)
+
+    fig.suptitle("OAI별 |EPE| 최소/최대 사례: layout/mask/contour 비교")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=130)
+    plt.close(fig)
+
+
+def plot_similar_group_gallery(
+    configs: list[ProcessConfig],
+    comparison_table: pd.DataFrame,
+    out_path: Path,
+    n_groups: int = 3,
+) -> None:
+    """`similarity_distance`가 가장 작은(매칭 신뢰도가 가장 높은) `similar_group_id`
+    몇 개를 골라, 3개 OAI의 layout/mask/contour를 나란히 비교한다.
+
+    같은 레이아웃 스칼라 특징으로 매칭됐지만 실제로는 서로 다른 디자인이므로(unpaired),
+    OAI가 달라졌을 때 OPC/EPE가 어떻게 달라지는지를 시각적으로 보여주는 용도다.
+    """
+    stages = ["layout", "mask", "contour"]
+    config_by_source = {c.source_type: c for c in configs}
+    source_types = sorted(comparison_table["source_type"].unique())
+
+    grouped = comparison_table.dropna(subset=["similar_group_id"])
+    group_order = (
+        grouped.groupby("similar_group_id")["similarity_distance"].mean().sort_values().index[:n_groups]
+    )
+
+    n_rows = max(len(group_order) * len(source_types), 1)
+    fig, axes = plt.subplots(
+        n_rows, len(stages), figsize=(3 * len(stages), 3 * n_rows), squeeze=False
+    )
+
+    row_idx = 0
+    for group_id in group_order:
+        group_rows = grouped[grouped.similar_group_id == group_id]
+        for source_type in source_types:
+            if source_type not in config_by_source:
+                continue
+            match = group_rows[group_rows.source_type == source_type]
+            layout_id = match.iloc[0]["layout_id"] if not match.empty else None
+            row_label = f"group {group_id}\n{source_type}" + (f"\n{layout_id}" if layout_id else "\n(없음)")
+            _plot_stage_row(axes, row_idx, config_by_source[source_type], layout_id, stages, row_label)
+            row_idx += 1
+
+    fig.suptitle("유사 레이아웃 그룹별 OAI 비교 (근사 paired): layout/mask/contour")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=130)
+    plt.close(fig)
+
+
 def plot_sample_gallery(configs: list[ProcessConfig], layout_id: str, out_path: Path) -> None:
     stages = ["layout", "mask", "contour", "source"]
     fig, axes = plt.subplots(
