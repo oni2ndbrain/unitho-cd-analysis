@@ -128,6 +128,24 @@ def test_build_comparison_table_similar_group_matches_all_three_sources(tmp_path
     assert (table["similarity_distance"].dropna() >= 0).all()
 
 
+def test_build_comparison_table_with_no_layout_images_does_not_crash(tmp_path: Path):
+    # contour(+mask)는 있지만 layout 폴더가 하나도 없는 경우: 모든 행에서
+    # layout이 None이라 feature_rows가 비게 되고, 예전엔 match_similar_layouts로
+    # 넘어가는 빈 feature_table에서 KeyError가 났다. 지금은 similar_group_id/
+    # similarity_distance가 NaN인 채로 나머지 컬럼은 정상적으로 채워져야 한다.
+    for name in ("Annular_0.1_focus0_dose1", "Bulleye_0.1_focus0_dose1"):
+        config_dir = tmp_path / name
+        (config_dir / "contour").mkdir(parents=True)
+        _write_rect_png(config_dir / "contour" / "000001.png", width_px=22)
+
+    table = build_comparison_table(tmp_path, pixel_size_nm=1.0)
+
+    assert len(table) == 2
+    assert table["similar_group_id"].isna().all()
+    assert table["similarity_distance"].isna().all()
+    assert table["layout_cd_median_nm"].isna().all()
+
+
 def test_summarize_comparison_by_source_includes_new_metric_columns(tmp_path: Path):
     _write_comparison_fixture(tmp_path)
     table = build_comparison_table(tmp_path, pixel_size_nm=1.0)

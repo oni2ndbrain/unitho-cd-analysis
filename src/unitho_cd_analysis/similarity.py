@@ -139,8 +139,25 @@ def match_similar_layouts(
     (`similar_group_id`가 NaN).
 
     `similarity_distance`는 그룹 내 (reference, 다른 source) 쌍별 거리의 평균이다.
+
+    `frame`이 빈 테이블이면(예: 호출자가 layout 이미지를 하나도 못 읽은 경우)
+    매칭할 대상이 없으므로 `similar_group_id`/`similarity_distance` 컬럼만 빈
+    채로 붙여 반환한다 — `frame[source_col]`에서 바로 `KeyError`가 나는 대신,
+    다른 결측 케이스(예: mask가 없어 `mask_bias_nm`이 NaN인 행)와 마찬가지로
+    "값 없음"으로 조용히 처리한다. `frame`이 `pd.DataFrame([])`처럼 컬럼 자체가
+    없는 완전히 빈 테이블이어도, 호출자가 `source_col`/`id_col` 기준으로
+    merge할 수 있도록 그 두 컬럼은 빈 채로라도 보장해 둔다.
     """
     frame = frame.reset_index(drop=True)
+    if frame.empty:
+        result = frame.copy()
+        for col in (source_col, id_col):
+            if col not in result.columns:
+                result[col] = pd.Series(dtype=object)
+        result["similar_group_id"] = pd.array([], dtype="Int64")
+        result["similarity_distance"] = pd.array([], dtype=float)
+        return result
+
     sources = sorted(frame[source_col].unique())
     if reference_source is None:
         reference_source = sources[0]

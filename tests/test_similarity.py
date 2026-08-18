@@ -153,6 +153,21 @@ def test_match_similar_layouts_default_reference_is_first_sorted_source():
     assert result.loc[result["layout_id"] == "a1", "similar_group_id"].notna().all()
 
 
+def test_match_similar_layouts_on_empty_frame_returns_empty_not_keyerror():
+    # build_comparison_table은 layout 이미지를 하나도 못 읽으면 feature_rows가
+    # 빈 리스트가 되고, pd.DataFrame([])는 컬럼 자체가 없는 완전히 빈 프레임이
+    # 된다. 예전엔 frame[source_col]에서 바로 KeyError가 났다 - 매칭 대상이
+    # 없을 뿐이므로 크래시 대신 빈 결과(컬럼은 갖춘)를 반환해야 한다.
+    empty = pd.DataFrame([])
+
+    result = match_similar_layouts(empty)
+
+    assert len(result) == 0
+    assert {"source_type", "layout_id", "similar_group_id", "similarity_distance"} <= set(
+        result.columns
+    )
+
+
 def test_build_layout_feature_table_and_match_end_to_end(tmp_path: Path):
     specs = [
         ("Annular_0.1_focus0_dose1", "000001", 20),
