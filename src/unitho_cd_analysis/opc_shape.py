@@ -54,23 +54,35 @@ def find_corners(layout: np.ndarray) -> list[tuple[int, int]]:
     대체로 직각 코너 위치다 (직선 구간 위의 점들은 이미 양 끝점으로 압축되어
     있음). 다만 concave(오목) 코너에서는 OpenCV가 픽셀 단위로 1px 대각선
     계단을 그리며 같은 물리적 코너를 2~3개의 인접 점으로 쪼개 반환하므로,
-    서로 `_CORNER_MERGE_DIST_PX` 이내인 점들은 하나로 합친다.
+    이를 하나로 합친다.
+
+    두 점이 같은 물리적 코너의 계단 잔재인지는 좌표 근접성만으로 판단하지
+    않는다 — 진짜 Manhattan 폴리곤에서 서로 다른 두 코너는 항상 수평 또는
+    수직 직선(dx==0 또는 dy==0)으로 이어지므로, 폭이 `_CORNER_MERGE_DIST_PX`
+    이하인 좁은 feature에서는 그 거리만으로 합치면 서로 다른 코너(예: 좁은
+    직사각형의 좌우 코너)까지 잘못 하나로 뭉개진다. 반면 계단 잔재는 두
+    좌표가 함께 바뀌는 대각선 이동(dx!=0 그리고 dy!=0)이라 정상적인 직선
+    구간과 구별된다. 같은 contour 안에서 traversal 순서상 바로 앞 점과만
+    비교해, 서로 다른 shape이나 멀리 떨어진 코너가 우연히 좌표가 가까워서
+    잘못 합쳐지는 것도 막는다.
     """
     if not layout.any():
         return []
     contours, _ = cv2.findContours(
         layout.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE
     )
-    points = [(int(x), int(y)) for contour in contours for x, y in contour.reshape(-1, 2)]
 
     merged: list[tuple[int, int]] = []
-    for x, y in points:
-        if any(
-            abs(x - mx) <= _CORNER_MERGE_DIST_PX and abs(y - my) <= _CORNER_MERGE_DIST_PX
-            for mx, my in merged
-        ):
-            continue
-        merged.append((x, y))
+    for contour in contours:
+        last: tuple[int, int] | None = None
+        for x, y in contour.reshape(-1, 2):
+            x, y = int(x), int(y)
+            if last is not None:
+                dx, dy = abs(x - last[0]), abs(y - last[1])
+                if 0 < dx <= _CORNER_MERGE_DIST_PX and 0 < dy <= _CORNER_MERGE_DIST_PX:
+                    continue
+            merged.append((x, y))
+            last = (x, y)
     return merged
 
 

@@ -62,6 +62,30 @@ def test_find_corners_on_l_shape_merges_staircase_duplicates_at_concave_corner()
     assert len(corners) == 6
 
 
+def test_find_corners_on_narrow_rectangle_keeps_all_four_corners():
+    # 폭이 _CORNER_MERGE_DIST_PX(2px) 이하인 좁은 직사각형: 좌우 코너가 2px밖에
+    # 안 떨어져 있어도, 둘을 잇는 아래쪽 edge가 수평 직선(dy==0)이므로 서로 다른
+    # 코너로 유지돼야 한다. 예전엔 좌표가 가깝다는 이유만으로 하나로 뭉개져
+    # 4개가 아니라 2개만 반환했다.
+    layout = _rect(100, 10, 30, 10, 13)  # 20 tall x 3 wide
+
+    corners = find_corners(layout)
+
+    assert len(corners) == 4
+
+
+def test_find_corners_on_closely_pitched_lines_keeps_all_corners():
+    # 1px 간격으로 붙어 있는 두 개의 평행선: 서로 다른 shape의 코너가 우연히
+    # 좌표상 가깝다는 이유로 뭉개지면 안 된다.
+    layout = np.zeros((100, 100), dtype=bool)
+    layout[10:30, 10:15] = True
+    layout[10:30, 16:21] = True
+
+    corners = find_corners(layout)
+
+    assert len(corners) == 8
+
+
 def test_find_corners_on_empty_layout_returns_none():
     layout = np.zeros((50, 50), dtype=bool)
 
