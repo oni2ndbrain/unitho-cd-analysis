@@ -109,3 +109,10 @@ def measure_cd(
     component_ids = labels[skel]
 
     return CDMeasurement(widths_nm=widths_px * pixel_size_nm, component_ids=component_ids)
+
+
+def median_bias_nm(reference: CDMeasurement, other: CDMeasurement) -> float:
+    """other.median_nm - reference.median_nm. 둘 중 하나라도 측정점이 없으면 NaN."""
+    if not reference.n or not other.n:
+        return float("nan")
+    return other.median_nm - reference.median_nm

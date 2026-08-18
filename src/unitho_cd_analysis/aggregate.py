@@ -14,7 +14,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .cd_extraction import PIXEL_SIZE_NM, CDMeasurement, load_binary_mask, measure_cd
+from .cd_extraction import (
+    PIXEL_SIZE_NM,
+    CDMeasurement,
+    load_binary_mask,
+    measure_cd,
+    median_bias_nm,
+)
 from .dataset import contour_images, discover_configs
 
 _EMPTY = CDMeasurement(widths_nm=np.array([]))
@@ -40,11 +46,7 @@ def build_cd_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM) -> pd.
                 else _EMPTY
             )
 
-            bias_nm = (
-                contour_m.median_nm - layout_m.median_nm
-                if contour_m.n and layout_m.n
-                else float("nan")
-            )
+            bias_nm = median_bias_nm(layout_m, contour_m)
 
             rows.append(
                 {
