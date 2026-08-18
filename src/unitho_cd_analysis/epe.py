@@ -31,6 +31,10 @@ DEFAULT_MAX_SEARCH_PX = 50
 class EPEMeasurement:
     values_nm: np.ndarray
 
+    @classmethod
+    def empty(cls) -> "EPEMeasurement":
+        return cls(values_nm=np.array([]))
+
     @property
     def n(self) -> int:
         return int(self.values_nm.size)
@@ -97,7 +101,7 @@ def measure_epe(
     이미지 테두리에 닿은 feature는 `measure_cd`와 동일하게 1px 배경 padding으로
     경계 효과를 완화한다.
     """
-    empty = EPEMeasurement(values_nm=np.array([]))
+    empty = EPEMeasurement.empty()
     if not layout.any():
         return empty
 

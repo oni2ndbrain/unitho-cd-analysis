@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from .cd_extraction import (
@@ -24,16 +23,24 @@ from .cd_extraction import (
 from .dataset import contour_images, discover_configs
 from .epe import EPEMeasurement, measure_epe
 from .opc_shape import MaskShapeMetrics, measure_mask_shape
-from .similarity import build_layout_feature_table, match_similar_layouts
+from .similarity import extract_layout_features, match_similar_layouts
 
-_EMPTY = CDMeasurement(widths_nm=np.array([]))
-_EMPTY_EPE = EPEMeasurement(values_nm=np.array([]))
-_EMPTY_MASK_SHAPE = MaskShapeMetrics(
-    mask_cd_median_nm=float("nan"),
-    mask_bias_nm=float("nan"),
-    mask_layout_area_ratio=float("nan"),
-    corner_rounding_score=float("nan"),
-)
+_EMPTY = CDMeasurement.empty()
+_EMPTY_EPE = EPEMeasurement.empty()
+_EMPTY_MASK_SHAPE = MaskShapeMetrics.empty()
+
+CD_TABLE_COLUMNS = [
+    "source_type",
+    "config_name",
+    "layout_id",
+    "layout_cd_median_nm",
+    "contour_cd_median_nm",
+    "contour_cd_spread_nm",
+    "contour_cd_p10_nm",
+    "contour_cd_p90_nm",
+    "cd_bias_nm",
+    "n_points",
+]
 
 
 def _cd_row(
@@ -120,10 +127,12 @@ def build_comparison_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM
         )
 
     rows = []
+    feature_rows = []
     for config in configs:
         for contour_path in contour_images(config):
             layout_path = config.dir_path / "layout" / contour_path.name
             mask_path = config.dir_path / "mask" / contour_path.name
+            layout_id = contour_path.stem
 
             contour = load_binary_mask(str(contour_path))
             layout = load_binary_mask(str(layout_path)) if layout_path.exists() else None
@@ -134,7 +143,7 @@ def build_comparison_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM
             bias_nm = median_bias_nm(layout_m, contour_m)
 
             mask_shape = (
-                measure_mask_shape(layout, mask, pixel_size_nm)
+                measure_mask_shape(layout, mask, pixel_size_nm, layout_cd=layout_m)
                 if layout is not None and mask is not None
                 else _EMPTY_MASK_SHAPE
             )
@@ -142,16 +151,7 @@ def build_comparison_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM
 
             rows.append(
                 {
-                    "source_type": config.source_type,
-                    "config_name": config.name,
-                    "layout_id": contour_path.stem,
-                    "layout_cd_median_nm": layout_m.median_nm,
-                    "contour_cd_median_nm": contour_m.median_nm,
-                    "contour_cd_spread_nm": contour_m.within_shape_spread_nm,
-                    "contour_cd_p10_nm": contour_m.p10_nm,
-                    "contour_cd_p90_nm": contour_m.p90_nm,
-                    "cd_bias_nm": bias_nm,
-                    "n_points": contour_m.n,
+                    **_cd_row(config, layout_id, layout_m, contour_m, bias_nm),
                     "mask_cd_median_nm": mask_shape.mask_cd_median_nm,
                     "mask_bias_nm": mask_shape.mask_bias_nm,
                     "mask_layout_area_ratio": mask_shape.mask_layout_area_ratio,
@@ -163,9 +163,18 @@ def build_comparison_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM
                 }
             )
 
+            if layout is not None:
+                features = extract_layout_features(
+                    layout, config.source_type, layout_id, pixel_size_nm, cd=layout_m
+                )
+                feature_rows.append(features.__dict__)
+
     table = pd.DataFrame(rows)
 
-    feature_table = build_layout_feature_table(data_root, pixel_size_nm)
+    # 유사도 매칭용 레이아웃 특징은 위 루프에서 이미 로드/측정한 layout 배열과
+    # layout_m을 그대로 재사용한다 (data_root 전체를 다시 스캔·재측정하는
+    # build_layout_feature_table 호출을 피하기 위함).
+    feature_table = pd.DataFrame(feature_rows)
     matched = match_similar_layouts(feature_table)
     table = table.merge(
         matched[["source_type", "layout_id", "similar_group_id", "similarity_distance"]],
@@ -174,6 +183,16 @@ def build_comparison_table(data_root: Path, pixel_size_nm: float = PIXEL_SIZE_NM
     )
 
     return table
+
+
+def cd_table_from_comparison(comparison_table: pd.DataFrame) -> pd.DataFrame:
+    """`build_comparison_table` 결과에서 `build_cd_table`과 동일한 기본 CD 컬럼만 뽑는다.
+
+    두 테이블 모두 같은 `_cd_row`로 기본 컬럼을 채우므로, 이미
+    `build_comparison_table`을 호출했다면 `build_cd_table`로 데이터셋 전체를
+    다시 스캔·재측정할 필요가 없다.
+    """
+    return comparison_table[CD_TABLE_COLUMNS].copy()
 
 
 def summarize_comparison_by_source(comparison_table: pd.DataFrame) -> pd.DataFrame:

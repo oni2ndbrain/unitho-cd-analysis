@@ -16,8 +16,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import ndimage
+from scipy.optimize import linear_sum_assignment
 
-from .cd_extraction import PIXEL_SIZE_NM, load_binary_mask, measure_cd
+from .cd_extraction import PIXEL_SIZE_NM, CDMeasurement, load_binary_mask, measure_cd
 from .dataset import discover_configs, layout_images
 
 FEATURE_COLUMNS = ["layout_cd_median_nm", "foreground_density", "n_components"]
@@ -37,9 +38,15 @@ def extract_layout_features(
     source_type: str,
     layout_id: str,
     pixel_size_nm: float = PIXEL_SIZE_NM,
+    cd: CDMeasurement | None = None,
 ) -> LayoutFeatures:
-    """단일 layout 이진 마스크에서 매칭용 스칼라 특징 벡터를 뽑는다."""
-    cd = measure_cd(layout, pixel_size_nm)
+    """단일 layout 이진 마스크에서 매칭용 스칼라 특징 벡터를 뽑는다.
+
+    `cd`를 넘기면 layout CD 측정을 다시 하지 않고 재사용한다(호출자가 이미
+    같은 layout에 대해 `measure_cd`를 실행해 둔 경우 중복 계산을 피하기 위함).
+    """
+    if cd is None:
+        cd = measure_cd(layout, pixel_size_nm)
     density = float(layout.sum()) / layout.size if layout.size else float("nan")
     _, n_components = ndimage.label(layout)
     return LayoutFeatures(
@@ -95,14 +102,9 @@ def _zscore(frame: pd.DataFrame, columns: list[str]) -> np.ndarray:
     return np.nan_to_num(normalized, nan=0.0)
 
 
-def _greedy_bipartite_match(distance_matrix: np.ndarray) -> np.ndarray:
-    """`distance_matrix`(reference 행 x 다른 source 열)에서 전역적으로 거리가 가장
-    가까운 쌍부터 그리디하게 1:1 배정한다(교체 없음, Hungarian 알고리즘의 근사).
-
-    한쪽 행/열이 이미 배정되면 더 이상 다른 쌍에 쓰이지 않으므로, 나중에 처리된
-    reference가 앞서 배정된 매칭을 조용히 덮어써 그 reference의 `similarity_distance`가
-    실제 최종 멤버와 어긋나는 문제(그리디 최근접을 reference마다 독립적으로 고를 때
-    발생)가 생기지 않는다.
+def _bipartite_match(distance_matrix: np.ndarray) -> np.ndarray:
+    """`distance_matrix`(reference 행 x 다른 source 열)에서 전역 비용 합이 최소인
+    1:1 배정을 정확히 구한다(Hungarian 알고리즘, `scipy.optimize.linear_sum_assignment`).
 
     반환값은 길이 R(=reference 개수)인 배열로, i번째 reference에 배정된 다른 source
     쪽 열 인덱스(배정 실패 시 -1, 다른 source 풀이 reference보다 작을 때만 발생).
@@ -112,21 +114,8 @@ def _greedy_bipartite_match(distance_matrix: np.ndarray) -> np.ndarray:
     if n_ref == 0 or n_other == 0:
         return assigned_other
 
-    ref_taken = np.zeros(n_ref, dtype=bool)
-    other_taken = np.zeros(n_other, dtype=bool)
-    order = np.argsort(distance_matrix, axis=None)
-    n_to_assign = min(n_ref, n_other)
-    assigned = 0
-    for flat_idx in order:
-        if assigned == n_to_assign:
-            break
-        ref_i, other_j = divmod(int(flat_idx), n_other)
-        if ref_taken[ref_i] or other_taken[other_j]:
-            continue
-        assigned_other[ref_i] = other_j
-        ref_taken[ref_i] = True
-        other_taken[other_j] = True
-        assigned += 1
+    ref_idx, other_idx = linear_sum_assignment(distance_matrix)
+    assigned_other[ref_idx] = other_idx
     return assigned_other
 
 
@@ -142,12 +131,12 @@ def match_similar_layouts(
 
     `reference_source`(미지정 시 정렬 순서상 첫 source_type)와 나머지 각
     source_type 사이에서, (z-score 정규화한 `feature_columns` 기준) 유클리디안
-    거리가 전역적으로 가장 가까운 쌍부터 그리디하게 1:1로 배정한다(교체 없음 —
-    한 번 배정된 레이아웃은 다른 그룹에 다시 배정되지 않는다). reference와 다른
-    source 각각의 풀 크기가 같으면(이 데이터셋처럼 각 source가 200개씩이면) 결과는
-    전단사(bijection)가 되어 모든 레이아웃이 정확히 하나의 그룹에 속한다. 풀 크기가
-    다르면 배정받지 못한 reference 레이아웃은 그룹이 없다(`similar_group_id`가
-    NaN).
+    거리 합이 최소가 되는 1:1 배정을 Hungarian 알고리즘으로 정확히 구한다(교체
+    없음 — 한 번 배정된 레이아웃은 다른 그룹에 다시 배정되지 않는다). reference와
+    다른 source 각각의 풀 크기가 같으면(이 데이터셋처럼 각 source가 200개씩이면)
+    결과는 전단사(bijection)가 되어 모든 레이아웃이 정확히 하나의 그룹에 속한다.
+    풀 크기가 다르면 배정받지 못한 reference 레이아웃은 그룹이 없다
+    (`similar_group_id`가 NaN).
 
     `similarity_distance`는 그룹 내 (reference, 다른 source) 쌍별 거리의 평균이다.
     """
@@ -163,7 +152,7 @@ def match_similar_layouts(
     }
     ref_positions = positions_by_source[reference_source]
 
-    # 다른 source마다 독립적으로 전역 최적에 가까운 1:1 배정을 구한다.
+    # 다른 source마다 독립적으로 전역 최소 비용 1:1 배정을 구한다.
     assignment_by_other: dict[object, np.ndarray] = {}
     dist_matrix_by_other: dict[object, np.ndarray] = {}
     for other in other_sources:
@@ -172,7 +161,7 @@ def match_similar_layouts(
             normalized[ref_positions][:, None, :] - normalized[other_positions][None, :, :],
             axis=2,
         )
-        assignment_by_other[other] = _greedy_bipartite_match(dist_matrix)
+        assignment_by_other[other] = _bipartite_match(dist_matrix)
         dist_matrix_by_other[other] = dist_matrix
 
     group_id = np.full(len(frame), -1, dtype=np.int64)

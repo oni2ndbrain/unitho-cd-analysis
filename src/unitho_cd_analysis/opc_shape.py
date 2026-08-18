@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from .cd_extraction import PIXEL_SIZE_NM, measure_cd, median_bias_nm
+from .cd_extraction import PIXEL_SIZE_NM, CDMeasurement, measure_cd, median_bias_nm
 
 # 코너 라운딩 점수를 잴 정사각 윈도우의 기본 반경(px).
 DEFAULT_CORNER_RADIUS_PX = 4
@@ -28,6 +28,15 @@ class MaskShapeMetrics:
     mask_bias_nm: float
     mask_layout_area_ratio: float
     corner_rounding_score: float
+
+    @classmethod
+    def empty(cls) -> "MaskShapeMetrics":
+        return cls(
+            mask_cd_median_nm=float("nan"),
+            mask_bias_nm=float("nan"),
+            mask_layout_area_ratio=float("nan"),
+            corner_rounding_score=float("nan"),
+        )
 
 
 def mask_layout_area_ratio(layout: np.ndarray, mask: np.ndarray) -> float:
@@ -99,9 +108,15 @@ def measure_mask_shape(
     mask: np.ndarray,
     pixel_size_nm: float = PIXEL_SIZE_NM,
     corner_radius_px: int = DEFAULT_CORNER_RADIUS_PX,
+    layout_cd: CDMeasurement | None = None,
 ) -> MaskShapeMetrics:
-    """layout/mask 이진 배열 쌍에서 4개 mask 형상 지표를 한 번에 계산."""
-    layout_cd = measure_cd(layout, pixel_size_nm)
+    """layout/mask 이진 배열 쌍에서 4개 mask 형상 지표를 한 번에 계산.
+
+    `layout_cd`를 넘기면 layout CD 측정을 다시 하지 않고 재사용한다(호출자가
+    이미 같은 layout에 대해 `measure_cd`를 실행해 둔 경우 중복 계산을 피하기 위함).
+    """
+    if layout_cd is None:
+        layout_cd = measure_cd(layout, pixel_size_nm)
     mask_cd = measure_cd(mask, pixel_size_nm)
 
     return MaskShapeMetrics(

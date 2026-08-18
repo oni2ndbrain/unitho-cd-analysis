@@ -26,6 +26,10 @@ class CDMeasurement:
     widths_nm: np.ndarray
     component_ids: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
 
+    @classmethod
+    def empty(cls) -> "CDMeasurement":
+        return cls(widths_nm=np.array([]))
+
     @property
     def n(self) -> int:
         return int(self.widths_nm.size)
@@ -93,7 +97,7 @@ def measure_cd(
     padding을 둘러 경계 효과를 완화한다 (원 이미지 밖 실제 형상까지
     복원하지는 못하므로 경계에 걸친 feature의 CD는 다소 오차를 가질 수 있음).
     """
-    empty = CDMeasurement(widths_nm=np.array([]))
+    empty = CDMeasurement.empty()
     if not mask.any():
         return empty
 
